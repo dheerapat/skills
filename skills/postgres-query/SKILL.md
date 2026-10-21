@@ -98,8 +98,8 @@ The script uses `$PGHOST`, `$PGPORT`, `$PGDATABASE`, `$PGUSER` from the environm
 
 ## Available script
 
-| Script             | Description                                              |
-| ------------------ | -------------------------------------------------------- |
+| Script             | Description                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `scripts/query.py` | Execute a read-only PostgreSQL query (SELECT-only validation + role privilege gate), results as JSON/CSV/table |
 
 Uses [PEP 723](https://peps.python.org/pep-0723/) inline metadata — `uv run` installs dependencies on demand. No manual install step needed.
@@ -143,10 +143,10 @@ uv run scripts/query.py "SELECT * FROM users" --format table
 
 ### Other flags
 
-| Flag            | Description                                   |
-| --------------- | --------------------------------------------- |
+| Flag            | Description                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--timeout SEC` | Server-side statement timeout in seconds (default: 30). A wall-clock deadline of `--timeout` + 70s also bounds the whole run (connect, query, transfer) — a stuck run aborts instead of hanging. |
-| `--verbose`     | Print connection info and row count to stderr |
+| `--verbose`     | Print connection info and row count to stderr                                                                                                                                                    |
 
 **Advanced — explicit overrides** (only when the user explicitly asks):
 

@@ -11,9 +11,10 @@ One realistic before/after per letter, plus the over-applied version to avoid. P
 - [D — business logic that news up a client](#d)
 - [The one to decline — abstraction with one implementation](#decline)
 
----
+______________________________________________________________________
 
 <a name="s"></a>
+
 ## S — a class edited for two reasons
 
 Before. One class, edited whenever pricing changes *or* delivery changes *or* the schema changes. Note that it is already "well factored" by name — `OrderService` sounds like a service, so nothing looks wrong until you count the reasons.
@@ -57,9 +58,10 @@ class OrderConfirmer:                       # one reason to change: what confirm
 
 Pricing is a plain class, not a protocol: one implementation exists. When `ThaiVat` gains siblings, the seam is already a constructor parameter.
 
----
+______________________________________________________________________
 
 <a name="o"></a>
+
 ## O — a chain that grows a branch per variant
 
 Before. Every export format added costs an edit here, and the edit is in the middle of code that already worked.
@@ -93,9 +95,10 @@ export function exportReport(rows: Row[], format: keyof typeof FORMATS): string 
 
 `csv`/`tsv` collapsed into one parameterized renderer — the open set got *smaller*, which is the tell that this refactor earned its keep. Kept the registry as a plain object rather than a class hierarchy: no state, no lifecycle, so no interface. If formats ever ship as plugins from packages that can't import this file, rung 5 (a registry with a `register()` call) is the next step; until then, editing `FORMATS` is fine.
 
----
+______________________________________________________________________
 
 <a name="l"></a>
+
 ## L — the subclass that can't do it
 
 Before. The `NotImplementedError` is the loud version; the quiet version is `VerifiedBot` strengthening a precondition and `ReadOnlyBot` weakening what callers can assume.
@@ -137,9 +140,10 @@ class PushBot(WebhookBot, Retractability):
 
 When inheritance is only there to reuse code, drop it: hold a `WebhookBot` and add `retract` (composition) instead of subclassing.
 
----
+______________________________________________________________________
 
 <a name="i"></a>
+
 ## I — the interface nobody fully implements
 
 Before. Designed from the implementer's capabilities. Every new device pays for the methods it can't do.
@@ -172,9 +176,10 @@ class Inbox    { constructor(private in_: Scanner) {} }
 
 `Device` is gone, not widened. Two clients, two interfaces. If a device implements both, it implements both — no `throw` anywhere, and **I** has nothing left to do.
 
----
+______________________________________________________________________
 
 <a name="d"></a>
+
 ## D — business logic that news up a client
 
 Before. The logic is untestable without a live S3 bucket, and swapping buckets means finding every construction site.
@@ -208,9 +213,10 @@ class ReportArchiver:
 
 `archive(ReportArchiver(StoresThatWritesToTempDir()))` in a test — no mocks, no monkeypatching, and `Stores` never had to be published as part of a library's public API.
 
----
+______________________________________________________________________
 
 <a name="decline"></a>
+
 ## The one to decline — abstraction with one implementation
 
 Asked to make this "follow SOLID", the reflex answer is below. **Do not write this.**

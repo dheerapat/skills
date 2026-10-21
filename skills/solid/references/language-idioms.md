@@ -4,13 +4,13 @@ Same five rules, different vocabulary, and — more important — different *def
 
 ## Where the abstraction goes
 
-| Language | Abstraction mechanism | Who declares it | Default posture |
-| --- | --- | --- | --- |
-| Python | `typing.Protocol` (structural), `abc.ABC` (nominal) | Consumer module | Duck typing first. Add a `Protocol` only at a boundary you test across; `ABC` when you need to *prevent* instantiation or share enforced machinery. Never `abc` for a single implementation. |
-| TypeScript | `interface` / type literal / function type | Consumer module | Structural, so a type literal in a parameter position is usually enough. Reach for `interface` when several files share the shape. No runtime check exists — don't fake one. |
-| Go | `interface` (implicitly satisfied) | **The consuming package**, always | Smallest possible: 1–3 methods. `io.Reader` is the model. A type with methods but no interface, and one caller, needs nothing. `interface` in the provider package is the classic misread of this rule. |
-| Rust | `trait`; `impl Trait` / `dyn Trait` for passing | Defining crate, but sized to the consumer's needs | Generics (`impl Trait`) for monomorphized, zero-cost seams; `Box<dyn Trait>` only when the set must be heterogeneous or growable. `async fn` in a trait needs `dyn` care — consider returning `impl Future` or boxing. |
-| Java / Kotlin | `interface`; abstract class when there's shared state | Client package | `interface` over abstract class unless you carry fields. Kotlin: a function type parameter replaces most one-method interfaces (SAM is Java's workaround for the same fact). |
+| Language      | Abstraction mechanism                                 | Who declares it                                   | Default posture                                                                                                                                                                                                        |
+| ------------- | ----------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Python        | `typing.Protocol` (structural), `abc.ABC` (nominal)   | Consumer module                                   | Duck typing first. Add a `Protocol` only at a boundary you test across; `ABC` when you need to *prevent* instantiation or share enforced machinery. Never `abc` for a single implementation.                           |
+| TypeScript    | `interface` / type literal / function type            | Consumer module                                   | Structural, so a type literal in a parameter position is usually enough. Reach for `interface` when several files share the shape. No runtime check exists — don't fake one.                                           |
+| Go            | `interface` (implicitly satisfied)                    | **The consuming package**, always                 | Smallest possible: 1–3 methods. `io.Reader` is the model. A type with methods but no interface, and one caller, needs nothing. `interface` in the provider package is the classic misread of this rule.                |
+| Rust          | `trait`; `impl Trait` / `dyn Trait` for passing       | Defining crate, but sized to the consumer's needs | Generics (`impl Trait`) for monomorphized, zero-cost seams; `Box<dyn Trait>` only when the set must be heterogeneous or growable. `async fn` in a trait needs `dyn` care — consider returning `impl Future` or boxing. |
+| Java / Kotlin | `interface`; abstract class when there's shared state | Client package                                    | `interface` over abstract class unless you carry fields. Kotlin: a function type parameter replaces most one-method interfaces (SAM is Java's workaround for the same fact).                                           |
 
 ## Posture differences worth knowing
 

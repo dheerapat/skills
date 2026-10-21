@@ -12,10 +12,10 @@ Act as an API integration guide for LINE bot developers. Design the smallest cor
 Before editing:
 
 1. Identify whether the task is webhook ingestion, outbound messaging, content/profile access, rich-menu management, Flex payloads, or another Messaging API endpoint.
-2. Identify the app framework and whether its handlers are synchronous or asynchronous.
-3. Find the dependency file, environment configuration, API client lifecycle, and tests.
-4. Reuse the existing application structure; do not replace the framework or add a new abstraction without need.
-5. Check that `line-bot-sdk` is installed and that the project uses Python 3.10+.
+1. Identify the app framework and whether its handlers are synchronous or asynchronous.
+1. Find the dependency file, environment configuration, API client lifecycle, and tests.
+1. Reuse the existing application structure; do not replace the framework or add a new abstraction without need.
+1. Check that `line-bot-sdk` is installed and that the project uses Python 3.10+.
 
 Ask for the missing endpoint, framework, or authentication mode only when it cannot be inferred from the repository.
 
@@ -115,9 +115,9 @@ Use typed v3 models for messages (`TextMessage`, `ImageMessage`, templates, Flex
 Treat rich-menu setup as an explicit provisioning task, not something the webhook recreates on every request. The normal flow is:
 
 1. Prepare a compliant image and map its pixel coordinates to tappable areas.
-2. Create a `RichMenuRequest` with `RichMenuSize`, `RichMenuBounds`, and actions such as `URIAction`, `MessageAction`, or `RichMenuSwitchAction`.
-3. Upload the image through `MessagingApiBlob.set_rich_menu_image(...)` with the correct content type.
-4. Set it globally with `MessagingApi.set_default_rich_menu(...)`, or link it to a user with `link_rich_menu_id_to_user(...)`.
+1. Create a `RichMenuRequest` with `RichMenuSize`, `RichMenuBounds`, and actions such as `URIAction`, `MessageAction`, or `RichMenuSwitchAction`.
+1. Upload the image through `MessagingApiBlob.set_rich_menu_image(...)` with the correct content type.
+1. Set it globally with `MessagingApi.set_default_rich_menu(...)`, or link it to a user with `link_rich_menu_id_to_user(...)`.
 
 Example model imports:
 
@@ -159,10 +159,10 @@ Prefer the LINE Flex Message Simulator for design, then deserialize validated si
 Add or update tests for:
 
 1. valid signature and invalid signature;
-2. text event routing and reply text;
-3. non-text/unknown events not crashing the callback;
-4. outbound API calls mocked or directed at a local test server;
-5. missing credentials and malformed payloads.
+1. text event routing and reply text;
+1. non-text/unknown events not crashing the callback;
+1. outbound API calls mocked or directed at a local test server;
+1. missing credentials and malformed payloads.
 
 Do not make real LINE API calls in tests. Preserve the raw request body when testing signature validation.
 

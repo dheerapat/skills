@@ -13,13 +13,13 @@ Read this skill knowing what it is guarding against. A model told "code must fol
 
 Look for the evidence in the code that is actually in front of you. "Someone might need it later" is not evidence.
 
-| Evidence present in the code | Principle to apply |
-| --- | --- |
-| Class/module whose members are used by **disjoint sets of callers**, and it has been edited for unrelated reasons (persistence change + formatting change in the same file) | **S** |
-| An `if`/`match`/`switch` chain where **git history shows a branch added per new variant** | **O** |
-| A subtype that raises `NotImplementedError`, adds validation, returns a narrower/looser type, or would break a caller of the base | **L** |
-| An implementer that `pass`es, throws, or stubs a method it doesn't do; a client that touches 2 of 8 methods | **I** |
-| A concrete I/O, network, clock, storage, or vendor client constructed **inside** business logic, so the logic can't be tested without the real thing | **D** |
+| Evidence present in the code                                                                                                                                                | Principle to apply |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| Class/module whose members are used by **disjoint sets of callers**, and it has been edited for unrelated reasons (persistence change + formatting change in the same file) | **S**              |
+| An `if`/`match`/`switch` chain where **git history shows a branch added per new variant**                                                                                   | **O**              |
+| A subtype that raises `NotImplementedError`, adds validation, returns a narrower/looser type, or would break a caller of the base                                           | **L**              |
+| An implementer that `pass`es, throws, or stubs a method it doesn't do; a client that touches 2 of 8 methods                                                                 | **I**              |
+| A concrete I/O, network, clock, storage, or vendor client constructed **inside** business logic, so the logic can't be tested without the real thing                        | **D**              |
 
 Nothing matched → **write or keep the concrete version.** Do not add an abstraction. If the user asked for SOLID and the code already qualifies, say which evidence is missing in one line and stop. Refactoring clean code into abstract code is a regression.
 
@@ -31,10 +31,10 @@ Ascend this ladder one rung at a time and stop at the first rung that satisfies 
 
 0. **Nothing.** Inline branch over a closed set.
 1. **A parameter.** A value, a callable, or a narrow type passed in. A seam needs no class — `def charge(cart, *, price_of)` is injectable and testable with zero boilerplate.
-2. **An extracted function or module.** Fixes most **S** problems: two jobs become two files, no new types.
-3. **A concrete class for the varying part** (strategy as a plain function or small class). Still no interface.
-4. **An abstraction** — `Protocol` / `interface` / trait / ABC. Only now, and only when **at least two real implementations exist**, or one exists and the second is a test double you will actually write. One method per client need, not one per implementer capability.
-5. **A registry or factory.** Only when variants get added by people who cannot edit the dispatch site (plugins, per-tenant handlers, driver systems). Otherwise the dispatch site editing itself is correct and simpler.
+1. **An extracted function or module.** Fixes most **S** problems: two jobs become two files, no new types.
+1. **A concrete class for the varying part** (strategy as a plain function or small class). Still no interface.
+1. **An abstraction** — `Protocol` / `interface` / trait / ABC. Only now, and only when **at least two real implementations exist**, or one exists and the second is a test double you will actually write. One method per client need, not one per implementer capability.
+1. **A registry or factory.** Only when variants get added by people who cannot edit the dispatch site (plugins, per-tenant handlers, driver systems). Otherwise the dispatch site editing itself is correct and simpler.
 
 Rungs 4 and 5 are where the abstraction cost is paid; rungs 1–3 are where the flexibility usually already lives.
 
@@ -51,10 +51,10 @@ Full before/after refactors with realistic Python and TypeScript: `references/wo
 ## Step 4 — Refactor without breaking behavior
 
 1. Get tests around the seam *before* moving code. If none exist and the logic is non-trivial, add a characterization test that pins current output for a few inputs.
-2. Land it as two steps: **extract** (behavior-preserving, no signature changes callers care about), then **use** the new seam. Two small diffs beat one that mixes both.
-3. Update every call site — grep for the old name, don't trust an IDE-less memory.
-4. Don't fix what wasn't asked. If you spot a violation outside the scope of the request, report it in one line and leave the code alone; the user can ask for it.
-5. Match the language and style of the repo. Examples here are Python/TS; a Rust or Go task gets Rust and Go idioms, not Python classes with `self`.
+1. Land it as two steps: **extract** (behavior-preserving, no signature changes callers care about), then **use** the new seam. Two small diffs beat one that mixes both.
+1. Update every call site — grep for the old name, don't trust an IDE-less memory.
+1. Don't fix what wasn't asked. If you spot a violation outside the scope of the request, report it in one line and leave the code alone; the user can ask for it.
+1. Match the language and style of the repo. Examples here are Python/TS; a Rust or Go task gets Rust and Go idioms, not Python classes with `self`.
 
 ## Step 5 — Report
 
