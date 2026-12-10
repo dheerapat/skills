@@ -1,0 +1,38 @@
+[Unit]
+Description=Credential-isolated PostgreSQL query broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pgqueryd
+Group=postgres-query-client
+UMask=0007
+RuntimeDirectory=postgres-query
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/libexec/postgres-query/venv/bin/python /usr/local/libexec/postgres-query/query_server.py --config /etc/postgres-query/config.json --passfile /var/lib/postgres-query/pgpass --socket /run/postgres-query/query.sock
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONNOUSERSITE=1
+UnsetEnvironment=PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/run/postgres-query
+
+[Install]
+WantedBy=multi-user.target

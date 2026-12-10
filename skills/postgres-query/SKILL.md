@@ -1,206 +1,108 @@
 ---
 name: postgres-query
-description: Run read-only SQL queries against PostgreSQL databases. Connect via libpq environment variables and ~/.pgpass — no connection details exposed to the agent.
+description: Run read-only PostgreSQL queries through a local broker. PostgreSQL credentials are held by a separate OS account and are not available to the agent account.
 ---
 
 # PostgreSQL Query Skill
 
-Run read-only queries against a PostgreSQL database. The bundled script uses [psycopg](https://www.psycopg.org/psycopg3/) (v3) with READ ONLY transactions — writes are rejected at the database level.
+Run PostgreSQL `SELECT` queries through a local Unix-domain socket broker. The agent-facing client has no PostgreSQL connection code, does not read `PG*` variables or password files, and does not receive the DB password. A separate `pgqueryd` OS account owns the password file and runs the broker. The broker enforces query validation, a role privilege gate, and a read-only transaction on every request.
 
-**Connection details are never known to the agent.** The user configures libpq environment variables (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`) and `~/.pgpass` before starting the agent session. The agent references `$PGHOST` etc. in commands — bash expands them at runtime, the literal values never enter the agent's context.
+**Threat boundary:** this protects DB credentials only when the agent runs under an unprivileged OS account distinct from `pgqueryd`, with no sudo/root, Docker, or equivalent administrative access, and the broker is installed into root-owned paths. This can be your usual login account if it has no such privileges; a separate agent login is optional. An account that can become root or control a rootful Docker daemon can read the broker's secrets. This does not prevent the agent from querying data that the DB role is allowed to read; returned rows are visible to the agent.
 
 ## Prerequisites
 
-- [uv](https://docs.astral.sh/uv/) (Python package manager) — installs dependencies automatically
-- Python 3.10+
-- Network access to the PostgreSQL target
+- Linux with systemd
+- Python 3.10+ and [uv](https://docs.astral.sh/uv/)
+- Network access from the broker service to PostgreSQL
+- A dedicated PostgreSQL login role with only the required read access
 
-## Setup — one-time by the user
+## One-time setup — user action required
 
-Before using this skill, the user must configure three things **outside the agent session**:
+### 1. Create a dedicated PostgreSQL role
 
-### 1. Use a dedicated SELECT-only role (recommended)
-
-Do **not** connect with a superuser or other admin role. The script rejects **every** query when the session role has any elevated privilege flag — a dedicated read-only role is mandatory, not optional. The `SELECT`-only role below is the only supported configuration.
-
-Create a role with only the privileges it needs:
+Do not use a superuser, admin account, or a role that inherits write/admin privileges. Create a login with only the access it needs. For example, run this through a trusted DBA/admin session outside the agent:
 
 ```sql
-CREATE ROLE readonly_user LOGIN PASSWORD '...';
+CREATE ROLE readonly_user LOGIN PASSWORD 'set-this-outside-the-agent';
 GRANT CONNECT ON DATABASE your_db TO readonly_user;
 GRANT USAGE ON SCHEMA public TO readonly_user;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO readonly_user;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO readonly_user;
 ```
 
-Then set `PGUSER=readonly_user` in the environment.
+Review role memberships and callable functions/extensions too. The broker rejects roles with elevated PostgreSQL role flags (including through membership), but generic `SELECT` access can expose all permitted rows and some callable functions may have side effects.
 
-### 2. libpq environment variables
+### 2. Review and run the installer manually
 
-Set these in `~/.bashrc`, `~/.zshrc`, or export before starting the agent:
+The agent can run under your usual login account, provided it has no sudo/root, Docker, or equivalent administrative access. The installer checks common privileged groups, sudo rules, and access to rootful container-engine sockets; it refuses accounts that fail those checks. If your usual account is privileged, use a separate unprivileged agent account or remove those privileges before using this credential-isolation setup. A remote PostgreSQL host does not change this local OS permission requirement.
 
-```bash
-export PGHOST=your-db-host.example.com
-export PGPORT=5432
-export PGDATABASE=your-db-name
-export PGUSER=your-username
-```
+The installer creates the `pgqueryd` service account, installs the broker/client and Python dependencies into root-owned locations, creates a client group, and prompts for connection details. The password prompt is hidden; the password is stored only in `/var/lib/postgres-query/pgpass` (owned by `pgqueryd`, mode `0600`). It is not stored in the agent account's environment or configuration file. The default SSL mode is `verify-full`; choose a less strict mode only if your database TLS setup requires it.
 
-### 3. ~/.pgpass for password
+Before installing, remove or securely move any `~/.pgpass` belonging to `AGENT_USER`; the installer refuses to proceed while that file exists. From a trusted root/admin terminal, set `AGENT_USER` to the account that will run the agent (it can be your usual login account). Review the installer and its inputs before running it. **Do not blindly run a script from an agent-writable checkout:** an agent could modify the script before the user runs it.
 
 ```bash
-echo "your-db-host.example.com:5432:your-db-name:your-username:your-password" >> ~/.pgpass
-chmod 600 ~/.pgpass
+AGENT_USER=dheeto UV_BIN=/absolute/path/to/uv bash /path/to/skills/postgres-query/install.sh
 ```
 
-PostgreSQL ignores `.pgpass` if permissions are not `600`.
+The installer configures and starts `postgres-query-broker.service` and adds `AGENT_USER` to `postgres-query-client`. Log out/in or restart the agent so the new group membership takes effect.
 
-## What the agent does
-
-### 1. Verify the session is a plain read-only role
-
-Run the privilege check **before any query** to confirm the environment is set up correctly:
+If configuration was cancelled, complete it from a trusted terminal:
 
 ```bash
-uv run scripts/query.py \
-  "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = current_user" \
-  --format table
+sudo /usr/local/libexec/postgres-query/venv/bin/python /usr/local/libexec/postgres-query/configure.py
+sudo systemctl enable --now postgres-query-broker.service
 ```
 
-This is a gate, not just reporting: the script rejects every query with exit code 3 when the session role has any elevated flag (`rolsuper`, `rolcreaterole`, `rolcreatedb`, `rolbypassrls`, `rolreplication`) or cannot be verified in `pg_roles`. No exceptions — a privileged session never executes a query, even a "harmless" read-only one.
+### 3. Remove the old direct credential path
 
-Report the result to the user:
+Before restarting the agent:
 
-- All flags `false` → "Session is a plain read-only role. Proceeding."
-- Any flag `true` or rejection with exit code 3 → "Session is not a read-only role — queries are rejected. Configure `readonly_user` (see Setup) and restart the agent session." Do not attempt to work around the rejection.
+- Remove `PGPASSWORD` and any DB credential exports from the agent's shell/session configuration.
+- Stop the old agent session and start a fresh one without DB credentials in its environment.
 
-### 2. Check if .pgpass exists
-
-```bash
-test -f ~/.pgpass && echo "found" || echo "missing"
-```
-
-If `.pgpass` is missing, tell the user:
-
-> Please create `~/.pgpass` with one line per database:
->
-> ```
-> hostname:port:databasename:username:password
-> ```
->
-> Then run `chmod 600 ~/.pgpass`.
-
-Do not ask for or accept connection details. The user configures them outside the agent session.
-
-### 3. Run the query
-
-The script uses `$PGHOST`, `$PGPORT`, `$PGDATABASE`, `$PGUSER` from the environment and `~/.pgpass` for the password. Reference these variables in commands — bash expands them, the agent never sees the actual values. The script validates the SQL shape (single read-only `SELECT`, CTEs allowed) and the session role before anything reaches the database — if the query is rejected (shape or privileges), report the error verbatim and stop. Do not attempt to work around a rejection.
-
-## Available script
-
-| Script             | Description                                                                                                    |
-| ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `scripts/query.py` | Execute a read-only PostgreSQL query (SELECT-only validation + role privilege gate), results as JSON/CSV/table |
-
-Uses [PEP 723](https://peps.python.org/pep-0723/) inline metadata — `uv run` installs dependencies on demand. No manual install step needed.
+The installer refuses to proceed while `AGENT_USER` has a `~/.pgpass`; it cannot safely decide which entries to delete. The broker does not use or read the agent's `PG*` environment.
 
 ## Usage
 
-**No connection flags needed.** The script reads `$PGHOST`, `$PGPORT`, `$PGDATABASE`, `$PGUSER` from the environment and authenticates via `~/.pgpass`.
+Use the bundled **client**. It connects only to `/run/postgres-query/query.sock`; it has no host, user, password, connection-string, or environment-variable overrides.
 
 ```bash
-uv run scripts/query.py [OPTIONS] [QUERY]
-```
-
-### Query sources
-
-```bash
-# Inline query
-uv run scripts/query.py "SELECT now()"
-
-# Read from file
-uv run scripts/query.py --file queries/latest-users.sql
-
-# Pipe from stdin
-echo "SELECT 1 AS test" | uv run scripts/query.py
-
-# Stdin via --file -
-uv run scripts/query.py --file - < queries/script.sql
-```
-
-### Output formats
-
-```bash
-# JSON (default) — pipe into jq or consume as structured data
-uv run scripts/query.py "SELECT * FROM users" --format json
-
-# CSV — spreadsheets or pandas
-uv run scripts/query.py "SELECT * FROM users" --format csv
-
-# Table — human-readable inspection
-uv run scripts/query.py "SELECT * FROM users" --format table
-```
-
-### Other flags
-
-| Flag            | Description                                                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--timeout SEC` | Server-side statement timeout in seconds (default: 30). A wall-clock deadline of `--timeout` + 70s also bounds the whole run (connect, query, transfer) — a stuck run aborts instead of hanging. |
-| `--verbose`     | Print connection info and row count to stderr                                                                                                                                                    |
-
-**Advanced — explicit overrides** (only when the user explicitly asks):
-
-- `--host`, `--port`, `--dbname`, `--user`, `--password` — override individual env vars
-- `--conn-string` — full connection URI (overrides everything)
-- `--sslmode` — SSL mode (default: libpq default)
-
-These exist for one-off overrides. The standard workflow uses env vars + `.pgpass`.
-
-## Examples
-
-### Schema inspection
-
-```bash
-# List all tables
-uv run scripts/query.py \
-  "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name"
-
-# Describe a table
-uv run scripts/query.py \
-  "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' ORDER BY ordinal_position"
-```
-
-### Ad-hoc queries
-
-```bash
-# Count rows
-uv run scripts/query.py "SELECT count(*) FROM orders"
-
-# Recent records
-uv run scripts/query.py \
+python3 /usr/local/libexec/postgres-query/query.py "SELECT now()"
+python3 /usr/local/libexec/postgres-query/query.py \
   "SELECT id, created_at, status FROM orders ORDER BY created_at DESC LIMIT 10" \
-  --format table --verbose
+  --format table
+python3 /usr/local/libexec/postgres-query/query.py --file queries/report.sql --format csv
 ```
 
-### Debug a slow query
+Queries can also be piped through stdin. Output formats are `json` (default), `csv`, and `table`.
+
+Options:
+
+| Option | Description |
+| --- | --- |
+| `--timeout SEC` | Query timeout from 1 to 30 seconds (default 30). |
+| `--socket PATH` | Override the local socket path for testing/custom local installs. Does not accept a database connection string. |
+| `--format FORMAT` | `json`, `csv`, or `table`. |
+
+The server caps responses at 1,000 rows and 8 MiB; results beyond those limits are truncated and reported on stderr.
+
+## What the broker enforces
+
+- Each request is statically validated as one read-only `SELECT` (CTEs and set operations are supported). `EXPLAIN` is allowed only around a read-only `SELECT`. Writes, transaction control, locking reads, multiple statements, malformed SQL, and unsupported request fields are rejected before execution.
+- Before every user query, the broker verifies the session role in `pg_roles` and rejects elevated role flags on the role or its granted roles.
+- Every user query runs in a PostgreSQL `READ ONLY` transaction, with a server-side statement timeout. Connections use the broker-owned passfile and a 10-second connect timeout.
+- The protocol accepts only bounded JSON requests containing SQL and a timeout. It has no facility to read files, execute commands, choose credentials, or change broker configuration.
+- Server code and dependencies are copied into root-owned locations. The systemd service runs as `pgqueryd`, with filesystem/process hardening; the client account can connect to the socket but cannot read the broker's passfile or process memory under the stated OS-account assumptions.
+
+Static SQL validation is not a full sandbox for database functions. The DBA should restrict the role's privileges and review executable functions/extensions. This broker also does not restrict the agent from reading or transmitting data that the role is authorized to return.
+
+## Troubleshooting
+
+If troubleshooting, ask the administrator to run these commands; the agent account intentionally has no sudo access:
 
 ```bash
-# Check what's running
-uv run scripts/query.py \
-  "SELECT pid, now() - pg_stat_activity.query_start AS duration, query, state FROM pg_stat_activity WHERE state != 'idle' ORDER BY duration DESC" \
-  --format table
-
-# EXPLAIN ANALYZE a slow query (executes it — the inner statement must be read-only)
-uv run scripts/query.py \
-  "EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM orders WHERE status = 'pending'" \
-  --format table
+sudo systemctl status postgres-query-broker.service
+sudo systemctl restart postgres-query-broker.service
 ```
 
-## Safety
-
-- **Query-shape validation (static, before connecting):** the script parses the input with sqlglot (Postgres dialect) and accepts only a single read-only `SELECT` — CTEs and set operations (`UNION`/`INTERSECT`/`EXCEPT`) are allowed, and anything inside a CTE must also be read-only. `EXPLAIN` / `EXPLAIN ANALYZE` is allowed only when it wraps a read-only `SELECT` (it executes the query, so the inner statement must pass the same validation). DML/DDL (`INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, …), transaction control, `COPY`, `LISTEN`/`NOTIFY`, locking reads (`SELECT ... FOR UPDATE`), multi-statement input, and unparseable SQL are rejected with exit code 3 before a connection is ever made. Note: this is statement-level validation — it does not inspect function bodies (e.g. `SELECT nextval(...)` still parses as a `SELECT`); read-only side effects are limited by the READ ONLY transaction and the privilege gate below.
-- **Privilege gate (deterministic, no exceptions):** before every query the script checks the session role's flags (`rolsuper`, `rolcreaterole`, `rolcreatedb`, `rolbypassrls`, `rolreplication`) and exits with code 3 — rejecting the query — if any flag is set or the role cannot be verified in `pg_roles`. A privileged session never executes a query, even a read-only one.
-- The script sets `SET TRANSACTION READ ONLY` before every query and uses PostgreSQL's single-statement extended protocol. Persistent `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, transaction-control escapes, and other database writes are rejected.
-- **No hanging runs:** connections use a 10s libpq `connect_timeout`; the session `statement_timeout` (`--timeout`, default 30s) is set before the query and also bounds the privilege gate; and a wall-clock deadline (`--timeout` + 70s) aborts stuck connects, unresponsive servers, and slow result transfers with exit code 1.
-- Connection errors, query errors, and timeouts print descriptive messages to stderr and exit with code 1; validation rejections (query shape or privileges) exit with code 3.
-- Structured output goes to stdout only — diagnostics are always on stderr, so JSON/CSV output remains parseable.
+A missing socket usually means the broker is not running or the agent needs a fresh login/session after group membership changed. Query/connection failures are deliberately sanitized at the agent-facing socket so service diagnostics do not disclose connection details.
